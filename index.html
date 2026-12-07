@@ -51,8 +51,34 @@ async function detectTrack(){
   }
   if(id!==detectionId)return;
   if(!ranked.length&&lines.length)ranked=await rank();
+  // Preserve the existing successful path; try focused OCR only on weak matches.
+  if(!ranked.length||ranked[0].title<.78||ranked[0].artist<.78){
+   const previous=ranked;
+   for(const t of [times[0],times[2]]){
+    if(id!==detectionId)return;
+    try{
+     const fr=await frameAt(t);
+     if(id!==detectionId)return;
+     for(const [top,height] of [[.53,.23],[.60,.22]]){
+      const crop=document.createElement('canvas');
+      crop.width=1350;crop.height=Math.round(fr.height*height*1.5);
+      const ctx=crop.getContext('2d');
+      ctx.filter='grayscale(1) contrast(1.5)';
+      ctx.drawImage(fr,0,fr.height*top,fr.width,fr.height*height,0,0,crop.width,crop.height);
+      const out=await deadline(worker.recognize(crop),25000,'focused OCR timed out');
+      if(id!==detectionId)return;
+      const group=parse(out.data.text);
+      if(group.length){groups.unshift(group);lines=[...new Set(groups.flat())]}
+     }
+     const improved=await rank();
+     if(improved[0]&&(!ranked[0]||improved[0].score>ranked[0].score))ranked=improved;
+     if(ranked[0]?.title>=.78&&ranked[0]?.artist>=.78)break;
+    }catch{if(id!==detectionId)return;break}
+   }
+   if(!ranked.length)ranked=previous;
+  }
+  if(id!==detectionId)return;
   if(!ranked.length||ranked[0].title<.45||ranked[0].artist<.45){
-   if(lines.length){$('song').value=lines[0];$('artist').value=lines[1]||'';card()}
    throw Error(apiFailed?'music catalog unavailable or no reliable match':'no reliable catalog match');
   }
   candidates=ranked.slice(0,5).map(a=>a.t);
